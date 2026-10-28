@@ -120,6 +120,8 @@ import {
 } from './utils/comparison-exclusion';
 import { resolveLabelState, serializeLabelState } from './utils/label-defaults';
 import { defaultInferenceHardware, defaultInferenceXAxisMode } from './utils/model-defaults';
+import { energyViewDefaultHardware, powerXViewFor } from './powerx/powerx-views';
+import { usePowerXSurface } from './ui/powerx-surface';
 import { bestSeriesPerSku, withUnrankedSkus } from './utils/best-series-per-sku';
 import {
   EMPTY_QUICK_FILTERS,
@@ -1305,6 +1307,17 @@ export function InferenceProvider({
   }`;
   const lastHwResetKeyRef = useRef('');
   const lastHwResetModelRef = useRef(selectedModel);
+  const powerXSurface = usePowerXSurface();
+  const energyViewDefaults =
+    powerXSurface && powerXViewFor(selectedYAxisMetric, powerCompare) === 'energy';
+  const lastEnergyViewDefaultsRef = useRef(energyViewDefaults);
+  const automaticHardware = useCallback(
+    (hardware: Set<string>) => {
+      const modelDefault = defaultInferenceHardware(selectedModel, hardware);
+      return energyViewDefaults ? energyViewDefaultHardware(modelDefault) : modelDefault;
+    },
+    [selectedModel, energyViewDefaults],
+  );
 
   useEffect(() => {
     if (!pendingActiveHwTypes) return;
@@ -1352,9 +1365,13 @@ export function InferenceProvider({
     const scopeChanged = lastHwResetKeyRef.current !== hwResetKey;
     const modelChanged = lastHwResetModelRef.current !== selectedModel;
     const presetFilter = presetHwFilterRef.current;
-    if (!scopeChanged && !bestPerSku && !presetFilter) return;
+    // Until the reader picks hardware, entering or leaving the PowerX Energy view swaps defaults.
+    const viewDefaultsChanged =
+      !hardwareDefaultsOverridden && lastEnergyViewDefaultsRef.current !== energyViewDefaults;
+    if (!scopeChanged && !bestPerSku && !presetFilter && !viewDefaultsChanged) return;
     lastHwResetKeyRef.current = hwResetKey;
     lastHwResetModelRef.current = selectedModel;
+    lastEnergyViewDefaultsRef.current = energyViewDefaults;
     const previousSelection = modelChanged ? new Set<string>() : undefined;
     if (modelChanged) preferredHwTypesRef.current = new Set();
     if (presetFilter) {
@@ -1369,7 +1386,7 @@ export function InferenceProvider({
     const candidates = bestPerSku ? bestHwTypes : selectableHwTypes;
     const automaticSelection =
       activeTab === 'inference' && !hardwareDefaultsOverridden
-        ? defaultInferenceHardware(selectedModel, candidates)
+        ? automaticHardware(candidates)
         : candidates;
     if (exclusion) {
       const { result, droppedGroups } = resolveHwSelection(automaticSelection, previousSelection);
@@ -1396,6 +1413,8 @@ export function InferenceProvider({
     resolveHwSelection,
     activeTab,
     hardwareDefaultsOverridden,
+    automaticHardware,
+    energyViewDefaults,
   ]);
 
   useEffect(() => {
@@ -1490,7 +1509,7 @@ export function InferenceProvider({
     if (activeHwTypes.size === 0) return '';
     const defaultSelection = (items: Set<string>) =>
       activeTab === 'inference' && !initialActiveHwTypes?.length && !autoSelectAllGpus
-        ? defaultInferenceHardware(selectedModel, items)
+        ? automaticHardware(items)
         : items;
     const defaultBest = defaultSelection(bestHwTypes);
     const defaultAll = defaultSelection(selectableHwTypes);
@@ -1521,7 +1540,7 @@ export function InferenceProvider({
     bestHwTypes,
     bestPerSku,
     activeTab,
-    selectedModel,
+    automaticHardware,
     initialActiveHwTypes,
     autoSelectAllGpus,
   ]);

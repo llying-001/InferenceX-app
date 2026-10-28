@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   energyPerFor,
+  energyViewDefaultHardware,
   POWERX_DEFAULT_METRIC,
   powerXBoundaryFor,
   powerXChangedCount,
@@ -15,6 +16,32 @@ import {
   selectPowerXRated,
   selectPowerXView,
 } from './powerx-views';
+
+describe('energyViewDefaultHardware', () => {
+  it('leaves every H200 configuration off and keeps the rest', () => {
+    const hardware = new Set([
+      'h200',
+      'h200_vllm',
+      'h200_sglang_disagg',
+      'gh200_trt',
+      'b200_vllm',
+      'gb300_dynamo-vllm',
+    ]);
+    expect([...energyViewDefaultHardware(hardware)]).toEqual([
+      'gh200_trt',
+      'b200_vllm',
+      'gb300_dynamo-vllm',
+    ]);
+    expect(hardware.size).toBe(6);
+  });
+
+  it('keeps H200 when it is the only hardware, so the chart never opens empty', () => {
+    expect([...energyViewDefaultHardware(new Set(['h200_vllm', 'h200_trt']))]).toEqual([
+      'h200_vllm',
+      'h200_trt',
+    ]);
+  });
+});
 
 describe('powerXViewFor', () => {
   it('maps every measured metric to a view so the tabs never disappear', () => {

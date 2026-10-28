@@ -1,3 +1,5 @@
+import { hardwareKeyMatchesAnyBase } from '@/lib/catalog/constants';
+
 import { getMeasuredMetricConfig } from '../measured-metric-config';
 import type { PowerCompare } from '../types';
 import { powerCompareVariants } from '../utils/power-compare';
@@ -93,6 +95,23 @@ export function powerXViewFor(metric: string, compare: PowerCompare): PowerXView
   if (compare === 'breakdown' || compare === 'roles') return 'where';
   if (config.family === 'energy') return 'energy';
   return config.display === 'timeline' ? 'time' : 'draw';
+}
+
+/**
+ * H200 spends many times the joules per token of current chips, so on the Energy view its
+ * curve squashes theirs against the axis. The reader can still turn it on from the legend.
+ */
+const ENERGY_VIEW_DEFAULT_OFF_GPUS = ['h200'] as const;
+
+/**
+ * The Energy view's automatic hardware selection. With an unofficial run loaded, the overlay
+ * selection shows every GPU and ignores this default, as it ignores the model defaults.
+ */
+export function energyViewDefaultHardware(hardware: Set<string>): Set<string> {
+  const shown = new Set(
+    [...hardware].filter((key) => !hardwareKeyMatchesAnyBase(key, ENERGY_VIEW_DEFAULT_OFF_GPUS)),
+  );
+  return shown.size > 0 ? shown : hardware;
 }
 
 export function powerXBoundaryFor(metric: string): PowerXBoundary {

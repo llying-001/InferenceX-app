@@ -1,4 +1,5 @@
 import { unlockAgenticGate } from '../support/e2e';
+import { assertShareLinkParams } from '../support/share-link';
 
 const MODEL = 'dsv4';
 const DATE = '2026-09-01';
@@ -247,4 +248,96 @@ describe('AgentX All in Measured chart and table', () => {
       cy.get('[data-testid="chart-figure"]').first().find('tbody tr').should('have.length', 2);
     });
   }
+});
+
+// Hidden hardware keeps its points in the DOM at zero opacity.
+const shownPoints = (hardware: string) =>
+  cy
+    .get<SVGGElement>(`.dot-group[data-hw-key^="${hardware}_"]`)
+    .filter((_, element) => element.style.opacity !== '0');
+
+describe('PowerX Energy view default hardware', () => {
+  // The Energy view opens on J per total token, which these rows report.
+  const powerRows = [...rows(null, 'b200'), ...rows(null, 'h200')].map((row) => ({
+    ...row,
+    metrics: { ...row.metrics, joules_per_total_token: row.metrics.joules_per_output_token / 9 },
+  }));
+  const query = '?g_model=DeepSeek-V4-Pro&i_seq=8k/1k&i_prec=fp4';
+  const visit = (url: string) => {
+    cy.intercept('GET', '/api/v1/availability', { body: powerRows }).as('availability');
+    cy.intercept('GET', '/api/v1/benchmarks*', { body: powerRows }).as('benchmarks');
+    cy.visit(url, {
+      onBeforeLoad(win) {
+        win.localStorage.setItem('inferencex-star-modal-dismissed', String(Date.now()));
+      },
+    });
+    cy.wait(['@availability', '@benchmarks']);
+  };
+  const h200Shown = (shown: boolean) => {
+    shownPoints('b200').should('have.length', 3);
+    shownPoints('h200').should('have.length', shown ? 3 : 0);
+  };
+
+  it('opens Energy per token without H200 and leaves the other views alone', () => {
+    cy.viewport(1280, 900);
+    visit(`/powerx${query}`);
+    cy.get('[data-testid="powerx-tab-energy"]').should('have.attr', 'aria-selected', 'true');
+    h200Shown(false);
+    assertShareLinkParams({ i_active: null });
+
+    cy.get('[data-testid="powerx-tab-draw"]').click();
+    h200Shown(true);
+    cy.get('[data-testid="powerx-tab-energy"]').click();
+    h200Shown(false);
+
+    cy.get('.sidebar-legend label').contains('H200').click();
+    h200Shown(true);
+    cy.get('[data-testid="share-button"]').first().click();
+    cy.get('[data-testid="share-url-input"]')
+      .invoke('val')
+      .then((value) => {
+        const shared = new URL(String(value));
+        expect(shared.searchParams.get('i_active')).to.contain('h200');
+        visit(`${shared.pathname}${shared.search}`);
+      });
+    h200Shown(true);
+  });
+
+  it('keeps every GPU when an unofficial run is loaded', () => {
+    cy.viewport(1280, 900);
+    cy.intercept('GET', '/api/unofficial-run*', {
+      body: {
+        runInfos: [
+          {
+            id: OVERLAY_RUN_ID,
+            name: 'h200-power',
+            branch: 'h200-power',
+            sha: 'abc000',
+            createdAt: `${DATE}T00:00:00Z`,
+            url: OVERLAY_RUN_URL,
+            conclusion: 'success',
+            status: 'completed',
+            isNonMainBranch: true,
+          },
+        ],
+        benchmarks: powerRows
+          .filter((row) => row.hardware === 'h200')
+          .map((row) => ({ ...row, id: 0, run_url: OVERLAY_RUN_URL })),
+        evaluations: [],
+      },
+    }).as('overlay');
+    visit(`/powerx${query}&unofficialrun=${OVERLAY_RUN_ID}`);
+    cy.wait('@overlay');
+    h200Shown(true);
+    cy.get('[data-testid="chart-figure"]')
+      .first()
+      .find('.unofficial-overlay-pt')
+      .should('have.length', 3);
+  });
+
+  it('keeps H200 on the Inference tab', () => {
+    cy.viewport(1280, 900);
+    visit(`/inference${query}`);
+    h200Shown(true);
+  });
 });
